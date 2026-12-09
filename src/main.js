@@ -202,8 +202,12 @@ function fitDist(it, fh, fw) {
 }
 
 // ---------- Scroll → espiral (fluido, con una pausa suave en cada cuadro) ----------
-const INTRO = 0.07, OUTRO = 0.93, HOLD = TOUCH ? 0.14 : 0.22;   // con el dedo, pausa más corta: el giro se siente más continuo
-const ease = x => x * x * (3 - 2 * x);
+const INTRO = 0.07, OUTRO = 0.93;
+// Pausa suave: cerca de cada cuadro el giro va más lento, pero nunca se frena del todo,
+// así apenas movés el dedo algo responde (antes había un tramo quieto que se sentía como retraso).
+// HOLD = cuánto se frena junto a cada cuadro (0 = nada, 1 = se detiene).
+const HOLD = TOUCH ? 0.55 : 0.7;
+const soft = r => r - HOLD * Math.sin(2 * Math.PI * r) / (2 * Math.PI);
 const maxScroll = () => maxS;
 const scrollForIndex = i => Math.ceil((INTRO + (i / (N - 1)) * (OUTRO - INTRO)) * maxScroll());
 let target = 0, current = 0, introT = 0, intro = 0, mx = 0, my = 0, focus = null, gate = false;
@@ -211,9 +215,7 @@ const el = { intro: $('.intro'), outro: $('.outro'), info: $('.info'), hint: $('
 function onScroll() {
   const p = scrollY / maxScroll();
   const r = clamp((p - INTRO) / (OUTRO - INTRO), 0, 1) * (N - 1);
-  const i = Math.floor(r), f = r - i;
-  // cerca de cada cuadro el giro se frena: es cómodo quedarse mirándolo
-  target = Math.min(i + ease(clamp((f - HOLD) / (1 - 2 * HOLD), 0, 1)), N - 1);
+  target = Math.min(soft(r), N - 1);
   introT = Math.min(p / INTRO, 1);
   const o = clamp((p - OUTRO) / (1 - OUTRO), 0, 1);
   const inGallery = p > INTRO * 0.5 && o < 0.3;
@@ -290,7 +292,7 @@ function onTap(e) {
     if (!hit) return;
     const i = hit.object.userData.i;
     // en la portada (o si tocás otro cuadro) no se abre: la página baja hasta ese cuadro
-    if (introT > 0.95 && i === Math.round(current) && Math.abs(target - i) < 0.05) enterFocus(i);
+    if (introT > 0.95 && i === Math.round(current) && Math.abs(target - i) < 0.2) enterFocus(i);
     else if (gate) openGate(i);
     else window.scrollTo({ top: scrollForIndex(i), behavior: 'smooth' });
     return;
@@ -354,7 +356,8 @@ function tick() {
   dt = Math.min(rawDt, 0.1);
   const t = anim;
   const goal = focus ? focus.i : target;
-  current += (goal - current) * sm(TOUCH ? 0.1 : 0.07);
+  // con el dedo el seguimiento es casi directo (iOS/Android ya suavizan el scroll); con la rueda, algo más suave
+  current += (goal - current) * sm(focus ? 0.07 : TOUCH ? 0.3 : 0.12);
   helix.rotation.y = -current * STEP;
   helix.position.y = current * DY;
   const ai = clamp(Math.round(current), 0, N - 1), it = items[ai];
