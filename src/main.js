@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WORKS, LINKS, img } from './data.js';
 import { fillIcons } from './icons.js';
 
 const $ = s => document.querySelector(s);
 const N = WORKS.length;
 const SMALL = Math.min(innerWidth, innerHeight) < 700;
+const TOUCH = matchMedia('(pointer: coarse)').matches;
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 // ---------- Contenido fijo ----------
@@ -25,7 +27,8 @@ try {
     `<figure><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"><figcaption>${w.title}</figcaption></figure>`).join('');
   throw new Error('WebGL no disponible: se muestra la grilla');
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// en el celular 1.5x alcanza (los iPhone son 3x): casi la mitad de píxeles a pintar por frame
+renderer.setPixelRatio(Math.min(devicePixelRatio, SMALL ? 1.5 : 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
@@ -61,17 +64,29 @@ const woodTex = (() => {
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
-const M = {
-  side:   new THREE.MeshStandardMaterial({ color: 0x2a241d, roughness: 1 }),
-  wood:   new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65 }),
-  woodDk: new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 0.7 }),
-};
-function bars(W, H, fw, depth, mat, z = 0) {
-  const g = new THREE.Group();
-  const add = (w, h, x, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), mat); m.position.set(x, y, z); g.add(m); };
-  add(W + fw * 2, fw, 0, H / 2 + fw / 2); add(W + fw * 2, fw, 0, -H / 2 - fw / 2);
-  add(fw, H, -W / 2 - fw / 2, 0); add(fw, H, W / 2 + fw / 2, 0);
+// Todo el marco (listones claros, listón interno oscuro y el bastidor) es UNA sola malla por cuadro:
+// el tono de cada parte va en colores por vértice que tiñen la veta. Así cada cuadro son 2 llamadas
+// de dibujo (marco + pintura) en vez de 14, que es lo que más pesa en el celular.
+const frameMat = new THREE.MeshStandardMaterial({ map: woodTex, vertexColors: true, roughness: 0.65 });
+const base = new THREE.Color(0xb58b5a);
+const tint = hex => { const c = new THREE.Color(hex); return [c.r / base.r, c.g / base.g, c.b / base.b]; };
+const T_WOOD = [1, 1, 1], T_DARK = tint(0x5a3d22), T_SIDE = tint(0x2a241d);
+function box(w, h, d, x, y, z, rgb) {
+  const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  const n = g.attributes.position.count, col = new Float32Array(n * 3);
+  for (let k = 0; k < n; k++) col.set(rgb, k * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
+}
+function bars(out, W, H, fw, depth, z, rgb) {
+  out.push(box(W + fw * 2, fw, depth, 0, H / 2 + fw / 2, z, rgb), box(W + fw * 2, fw, depth, 0, -H / 2 - fw / 2, z, rgb),
+           box(fw, H, depth, -W / 2 - fw / 2, 0, z, rgb), box(fw, H, depth, W / 2 + fw / 2, 0, z, rgb));
+}
+function frameGeometry(wd, h) {
+  const parts = [box(wd, h, 0.06, 0, 0, 0.01, T_SIDE)];          // bastidor (atrás del lienzo)
+  bars(parts, wd, h, 0.035, 0.1, 0.02, T_DARK);                    // listón interno
+  bars(parts, wd + 0.07, h + 0.07, 0.15, 0.12, 0, T_WOOD);         // marco
+  return mergeGeometries(parts);
 }
 const PAD = 0.37; // lo que suma el marco alrededor del cuadro
 
@@ -82,14 +97,13 @@ const items = WORKS.map((w, i) => {
   const h = 2.2, wd = h * w.ratio;
   const tex = loader.load(img(w.slug, SMALL));
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const art = new THREE.Mesh(new THREE.BoxGeometry(wd, h, 0.06),
-    [M.side, M.side, M.side, M.side, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }), M.side]);
-  art.position.z = 0.01;
+  const art = new THREE.Mesh(new THREE.PlaneGeometry(wd, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+  art.position.z = 0.041;   // apenas delante del bastidor
   const g = new THREE.Group();
   const a = i * STEP;
   g.position.set(Math.sin(a) * R, -i * DY, Math.cos(a) * R);
   g.rotation.y = a;
-  g.add(art, bars(wd, h, 0.035, 0.1, M.woodDk, 0.02), bars(wd + 0.07, h + 0.07, 0.15, 0.12, M.wood, 0));
+  g.add(art, new THREE.Mesh(frameGeometry(wd, h), frameMat));
   g.traverse(o => { if (o.isMesh) o.userData.i = i; });   // tocar el cuadro o el marco cuenta igual
   helix.add(g);
   return { g, art, wd, h, slug: w.slug, hi: !SMALL };
@@ -100,7 +114,7 @@ function loadHi(it) {
   if (it.hi) return; it.hi = true;
   hiLoader.load(img(it.slug), tex => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    const front = it.art.material[4]; front.map.dispose(); front.map = tex; front.needsUpdate = true;
+    const front = it.art.material; front.map.dispose(); front.map = tex; front.needsUpdate = true;
   });
 }
 
@@ -112,11 +126,19 @@ const dust = new THREE.Points(new THREE.BufferGeometry().setAttribute('position'
 scene.add(dust);
 
 // ---------- Responsive ----------
+// En el celular la barra del navegador aparece y desaparece al scrollear y dispara "resize".
+// El canvas mide el alto "grande" de la pantalla (100lvh), así que solo se rehace si cambia el ancho
+// (o mucho el alto, p. ej. al girar el teléfono). El largo del scroll también se calcula solo ahí.
+let vw = 0, vh = 0, maxS = 1;
 function resize() {
-  renderer.setSize(innerWidth, innerHeight, false);
-  camera.aspect = innerWidth / innerHeight;
+  const w = innerWidth, h = renderer.domElement.clientHeight || innerHeight;
+  if (w === vw && Math.abs(h - vh) < 160) return;
+  vw = w; vh = h;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
   camera.fov = camera.aspect < 0.8 ? 50 : 42;
   camera.updateProjectionMatrix();
+  maxS = Math.max(1, document.documentElement.scrollHeight - innerHeight);
 }
 addEventListener('resize', resize); resize();
 // Distancia de cámara para que el cuadro (con marco) ocupe fh del alto y fw del ancho
@@ -127,11 +149,12 @@ function fitDist(it, fh, fw) {
 }
 
 // ---------- Scroll → espiral (fluido, con una pausa suave en cada cuadro) ----------
-const INTRO = 0.07, OUTRO = 0.93, HOLD = 0.22;
+const INTRO = 0.07, OUTRO = 0.93, HOLD = TOUCH ? 0.14 : 0.22;   // con el dedo, pausa más corta: el giro se siente más continuo
 const ease = x => x * x * (3 - 2 * x);
-const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
+const maxScroll = () => maxS;
 const scrollForIndex = i => Math.ceil((INTRO + (i / (N - 1)) * (OUTRO - INTRO)) * maxScroll());
 let target = 0, current = 0, introT = 0, intro = 0, mx = 0, my = 0, focus = null;
+const el = { intro: $('.intro'), outro: $('.outro'), info: $('.info'), hint: $('.hint') };
 function onScroll() {
   const p = scrollY / maxScroll();
   const r = clamp((p - INTRO) / (OUTRO - INTRO), 0, 1) * (N - 1);
@@ -141,10 +164,9 @@ function onScroll() {
   introT = Math.min(p / INTRO, 1);
   const o = clamp((p - OUTRO) / (1 - OUTRO), 0, 1);
   const inGallery = p > INTRO * 0.5 && o < 0.3;
-  $('.intro').style.opacity = focus ? 0 : 1 - introT;
-  $('.outro').style.opacity = o; $('.outro').classList.toggle('live', o > 0.5);
-  $('.info').style.opacity = inGallery && !focus ? 1 : 0;
-  $('.hint').style.opacity = inGallery && !focus ? 1 : 0;
+  el.intro.style.opacity = focus ? 0 : 1 - introT;
+  el.outro.style.opacity = o; el.outro.classList.toggle('live', o > 0.5);
+  el.info.style.opacity = el.hint.style.opacity = inGallery && !focus ? 1 : 0;
 }
 addEventListener('scroll', onScroll, { passive: true });
 
@@ -221,15 +243,36 @@ addEventListener('pointermove', e => {
 addEventListener('pointerup', e => { if (down && !down.moved && e.target === renderer.domElement) onTap(e); down = null; });
 addEventListener('pointercancel', () => { down = null; });
 
+// ---------- Medidor de rendimiento (agregar ?debug a la URL) ----------
+const DEBUG = new URLSearchParams(location.search).has('debug');
+const dbg = DEBUG && Object.assign(document.body.appendChild(document.createElement('pre')), {
+  style: 'position:fixed;left:8px;top:64px;z-index:99;margin:0;padding:8px 10px;font:11px/1.4 monospace;color:#9f9;background:rgba(0,0,0,.75);border-radius:6px;pointer-events:none',
+});
+let fFrames = 0, fT0 = performance.now(), fWorst = 0, fLast = performance.now();
+function meter() {
+  const now = performance.now(), dt = now - fLast; fLast = now;
+  fFrames++; fWorst = Math.max(fWorst, dt);
+  if (now - fT0 >= 1000) {
+    const fps = fFrames * 1000 / (now - fT0), info = renderer.info.render;
+    dbg.textContent = `fps ${fps.toFixed(0)}  peor ${fWorst.toFixed(0)}ms\ndraw calls ${info.calls}  tris ${info.triangles}\ndpr ${renderer.getPixelRatio()}  canvas ${renderer.domElement.width}x${renderer.domElement.height}`;
+    window.__perf = { fps, worst: fWorst, calls: info.calls, tris: info.triangles };
+    fFrames = 0; fT0 = now; fWorst = 0;
+  }
+}
+
 // ---------- Loop ----------
 const clock = new THREE.Clock();
 const camPos = new THREE.Vector3(0, 3, R + 16), camLook = new THREE.Vector3(0, -3, R - 2);
 const wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
 let camZ = R + 7;
+// suavizado independiente de los fps: si el teléfono baja a 30 fps, el movimiento no se vuelve lento
+let dt = 1 / 60;
+const sm = k => 1 - Math.pow(1 - k, dt * 60);
 function tick() {
-  const t = clock.getElapsedTime();
+  dt = Math.min(clock.getDelta(), 0.1);
+  const t = clock.elapsedTime;
   const goal = focus ? focus.i : target;
-  current += (goal - current) * 0.07;
+  current += (goal - current) * sm(TOUCH ? 0.1 : 0.07);
   helix.rotation.y = -current * STEP;
   helix.position.y = current * DY;
   const ai = clamp(Math.round(current), 0, N - 1), it = items[ai];
@@ -240,7 +283,7 @@ function tick() {
     x.g.position.y = -i * DY + Math.sin(t * 0.8 + i) * 0.04 * (1 - act);
   });
 
-  intro += (introT - intro) * 0.06;
+  intro += (introT - intro) * sm(0.06);
   const far = 1 - intro;   // al principio la cámara está lejos viendo toda la espiral
   scene.fog.near = 6 + far * 8; scene.fog.far = 15 + far * 12;
   const tv = Math.tan(camera.fov * Math.PI / 360);
@@ -255,17 +298,18 @@ function tick() {
     const d = fitDist(it, 0.86, 0.86);
     wantPos.set(mx * 0.12, -my * 0.08, R + d); wantLook.set(0, 0, R);
   } else {
-    camZ += (R + fitDist(it, 0.6, SMALL ? 0.86 : 0.62) - camZ) * 0.05;
+    camZ += (R + fitDist(it, 0.6, SMALL ? 0.86 : 0.62) - camZ) * sm(0.05);
     const lift = (camZ - R) * tv * 0.08;   // deja aire abajo para el título
     wantPos.set(mx * 0.8, -my * 0.5 - lift + far * 3.2, camZ + far * 9);
     wantLook.set(0, -lift - far * 3.5, R - 2);
   }
   const k = focus ? 0.08 : 0.2;
-  camPos.lerp(wantPos, k); camLook.lerp(wantLook, k);
+  camPos.lerp(wantPos, sm(k)); camLook.lerp(wantLook, sm(k));
   camera.position.copy(camPos); camera.lookAt(camLook);
 
   dust.rotation.y = t * 0.02; dust.position.y = Math.sin(t * 0.2) * 0.2;
   renderer.render(scene, camera);
+  if (DEBUG) meter();
   requestAnimationFrame(tick);
 }
 onScroll();
