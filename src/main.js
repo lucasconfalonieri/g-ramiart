@@ -135,22 +135,30 @@ const dust = new THREE.Points(new THREE.BufferGeometry().setAttribute('position'
 scene.add(dust);
 
 // ---------- Responsive ----------
-// En el celular la barra del navegador aparece y desaparece al scrollear y dispara "resize".
-// El canvas mide el alto "grande" de la pantalla (100lvh), así que solo se rehace si cambia el ancho
-// (o mucho el alto, p. ej. al girar el teléfono). El largo del scroll también se calcula solo ahí.
-let vw = 0, vh = 0, maxS = 1;
-function resize() {
-  const w = innerWidth, h = renderer.domElement.clientHeight || innerHeight;
-  if (w === vw && Math.abs(h - vh) < 160) return;
+// El dibujo 3D siempre copia el tamaño REAL del canvas en pantalla (si no, se ve estirado).
+// Pasa al abrir desde WhatsApp/Instagram: el navegador interno se abre con animación y la pantalla
+// cambia de tamaño mientras carga. Por eso se vigila el canvas con ResizeObserver y además en cada frame.
+// El canvas mide el alto "grande" de la pantalla (100lvh): la barra del navegador al scrollear no lo cambia.
+let vw = 0, vh = 0, maxS = 1, lastW = 0;
+function syncSize() {
+  const c = renderer.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight;
+  if (w === vw && h === vh) return;
   vw = w; vh = h;
   renderer.setSize(w, h, false);
-  kick();
   camera.aspect = w / h;
   camera.fov = camera.aspect < 0.8 ? 50 : 42;
   camera.updateProjectionMatrix();
-  maxS = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+  kick();
 }
-addEventListener('resize', resize); resize();
+// el largo del scroll se recalcula solo si cambia el ancho (la barra del navegador no lo mueve)
+const updateScrollLength = () => { maxS = Math.max(1, document.documentElement.scrollHeight - innerHeight); };
+addEventListener('resize', () => {
+  if (innerWidth !== lastW) { lastW = innerWidth; updateScrollLength(); }
+  syncSize();
+});
+new ResizeObserver(syncSize).observe(renderer.domElement);
+syncSize(); lastW = innerWidth; updateScrollLength();
+addEventListener('load', updateScrollLength);
 
 // ---------- Calidad adaptable ----------
 // alta: resolución 2x (compu) o 1.5x (celular), materiales con reflejos y polvo dorado
@@ -341,6 +349,7 @@ let anim = 0, wasActive = false;
 const SLOW = DEBUG ? +new URLSearchParams(location.search).get('slow') || 0 : 0;   // ?debug&slow=25 simula un equipo lento
 function tick() {
   requestAnimationFrame(tick);
+  syncSize();   // red de seguridad por si el navegador no avisó el cambio de tamaño
   const rawDt = clock.getDelta();
   dt = Math.min(rawDt, 0.1);
   const t = anim;
