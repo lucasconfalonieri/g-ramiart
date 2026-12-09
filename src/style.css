@@ -3,6 +3,7 @@
   --ink: #efe6d8;
   --ink-dim: #a99d8c;
   --gold: #c99a4b;
+  --sold: #c0392b;
   --line: rgba(239, 230, 216, 0.14);
   --serif: 'Fraunces', Georgia, serif;
   --sans: 'Manrope', system-ui, sans-serif;
@@ -57,7 +58,13 @@ body.focus.deep canvas#gl { cursor: zoom-out; }
 .info { position: absolute; left: clamp(18px, 5vw, 64px); bottom: clamp(40px, 9vh, 90px); max-width: 70vw; transition: opacity .4s; }
 .info { display: flex; align-items: baseline; gap: 12px; font-variant-numeric: tabular-nums; }
 .info .cur { font-family: var(--serif); font-weight: 300; font-size: clamp(40px, 6vw, 72px); line-height: 1; }
-.info .tot { font-size: 13px; letter-spacing: .22em; color: var(--gold); }
+.info .tot { font-size: 13px; letter-spacing: .22em; color: var(--gold); white-space: nowrap; }
+/* Estado de la obra: punto rojo de "vendida" (convención de galería) o disponible con consulta */
+.info .state { align-self: center; display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; padding: 6px 12px; border-radius: 999px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; white-space: nowrap; }
+.info .state.sold { color: var(--ink); background: rgba(13,11,9,.55); border: 1px solid var(--line); pointer-events: none; }
+.info .state.sold::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--sold); box-shadow: 0 0 0 2px rgba(192,57,43,.25); }
+.info .state.free { color: var(--gold); border: 1px solid rgba(201,154,75,.55); pointer-events: auto; transition: background .3s, color .3s; }
+.info .state.free:hover { background: var(--gold); color: #17110a; }
 .hint { position: absolute; right: clamp(18px, 5vw, 64px); bottom: clamp(44px, 9vh, 94px); font-size: 11px; letter-spacing: .25em; text-transform: uppercase; color: var(--ink-dim); transition: opacity .4s; }
 
 /* Modo "de cerca" */
@@ -96,11 +103,14 @@ body.focus .focus-ui .x { pointer-events: auto; }
 .fallback h1 { font-size: clamp(44px, 9vw, 96px); text-align: center; margin-bottom: 40px; }
 .fallback .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px; }
 .fallback figure img { width: 100%; display: block; border: 10px solid #b58b5a; }
+.fallback figure { position: relative; }
+.fallback figure.sold::after { content: 'Vendida'; position: absolute; left: 18px; bottom: 18px; padding: 4px 10px 4px 22px; border-radius: 999px; font-size: 11px; letter-spacing: .15em; text-transform: uppercase; background: rgba(13,11,9,.75) radial-gradient(circle at 11px 50%, var(--sold) 4px, transparent 5px); }
 .fallback .contact { text-align: center; margin-top: 50px; }
 
 @media (max-width: 760px) {
   .brand nav { gap: 14px; font-size: 11px; }
   .brand .logo { font-size: 21px; }
   .hint { right: auto; left: clamp(18px, 5vw, 64px); bottom: 18px; }
-  .info { bottom: 46px; }
+  .info { bottom: 46px; max-width: calc(100vw - 36px); }
+  .info .state { padding: 5px 10px; font-size: 10px; }
 }

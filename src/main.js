@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORKS, LINKS, img } from './data.js';
+import { WORKS, LINKS, img, waFor } from './data.js';
 import { fillIcons } from './icons.js';
 
 const $ = s => document.querySelector(s);
@@ -28,7 +28,7 @@ try {
 } catch {
   document.body.classList.add('no-webgl');
   $('#fallbackGrid').innerHTML = WORKS.map(w =>
-    `<figure><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"></figure>`).join('');
+    `<figure${w.sold ? ' class="sold"' : ''}><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"></figure>`).join('');
   throw new Error('WebGL no disponible: se muestra la grilla');
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -94,6 +94,9 @@ function frameGeometry(wd, h) {
   return mergeGeometries(parts);
 }
 const PAD = 0.37; // lo que suma el marco alrededor del cuadro
+// "Vendida": punto rojo pegado en la esquina del marco, como los stickers de las galerías
+const soldGeo = new THREE.CircleGeometry(0.075, 28);
+const soldMat = new THREE.MeshBasicMaterial({ color: 0xc0392b, toneMapped: false });
 
 // ---------- Espiral de cuadros ----------
 const R = 3.4, STEP = (Math.PI * 2) / 6.5, DY = 0.95, GROW = 1.12;
@@ -111,6 +114,11 @@ const items = WORKS.map((w, i) => {
   g.rotation.y = a;
   const frame = new THREE.Mesh(frameGeometry(wd, h), frameMat);
   g.add(art, frame);
+  if (w.sold) {
+    const dot = new THREE.Mesh(soldGeo, soldMat);
+    dot.position.set(wd / 2 + 0.11, -h / 2 - 0.11, 0.062);   // esquina inferior derecha, sobre la madera
+    g.add(dot);
+  }
   g.traverse(o => { if (o.isMesh) o.userData.i = i; });   // tocar el cuadro o el marco cuenta igual
   helix.add(g);
   return { g, art, frame, mats, wd, h, slug: w.slug, hi: !SMALL };
@@ -212,6 +220,7 @@ const maxScroll = () => maxS;
 const scrollForIndex = i => Math.ceil((INTRO + (i / (N - 1)) * (OUTRO - INTRO)) * maxScroll());
 let target = 0, current = 0, introT = 0, intro = 0, mx = 0, my = 0, focus = null, gate = false;
 const el = { intro: $('.intro'), outro: $('.outro'), info: $('.info'), hint: $('.hint') };
+el.hint.textContent = TOUCH ? 'Deslizá ← → · tocá para acercarte' : 'Clic en el cuadro para acercarte';
 function onScroll() {
   const p = scrollY / maxScroll();
   const r = clamp((p - INTRO) / (OUTRO - INTRO), 0, 1) * (N - 1);
@@ -253,6 +262,10 @@ function setInfo(i) {
   // por ahora solo el número de cuadro (los títulos están en data.js para cuando se definan)
   $('.info .cur').textContent = String(i + 1).padStart(2, '0');
   $('.info .tot').textContent = `/ ${String(N).padStart(2, '0')}`;
+  const st = $('.info .state'), sold = WORKS[i].sold;
+  st.className = 'state ' + (sold ? 'sold' : 'free');
+  st.textContent = sold ? 'Vendida' : 'Disponible · consultar';
+  if (sold) st.removeAttribute('href'); else st.href = waFor(i + 1);
   $('.info').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: 'ease-out' });
 }
 
@@ -307,20 +320,52 @@ function onTap(e) {
   }
 }
 
-// tap vs arrastre (para recorrer el detalle con el dedo)
-let down = null;
-renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, u: pan.u, v: pan.v, moved: false }; });
+// ---------- Gestos: tocar, deslizar izquierda/derecha y arrastrar el detalle ----------
+// Deslizar en horizontal gira la espiral siguiendo el dedo; al soltar va al cuadro más cercano
+// (o al siguiente/anterior si fue un deslizamiento rápido). El scroll vertical sigue funcionando igual.
+let down = null, swipe = null;
+const swipeWidth = () => Math.min(vw, 720) * 0.55;   // cuánto hay que mover el dedo para pasar un cuadro
+renderer.domElement.addEventListener('pointerdown', e => {
+  const t = performance.now();
+  down = { x: e.clientX, y: e.clientY, lx: e.clientX, lt: t, v: 0, u: pan.u, v0: pan.v, moved: false };
+});
 addEventListener('pointermove', e => {
   mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5;
   if (!down) return;
-  const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  const dx = e.clientX - down.x, dy = e.clientY - down.y, t = performance.now();
   if (Math.hypot(dx, dy) > 8) down.moved = true;
-  if (focus && focus.level === 2 && down.moved && e.pointerType !== 'mouse') {
-    pan.u = down.u - dx / innerWidth * 0.5; pan.v = down.v + dy / innerHeight * 0.5;
+  // velocidad horizontal (px/ms), suavizada
+  if (t > down.lt) { down.v = down.v * 0.6 + ((e.clientX - down.lx) / (t - down.lt)) * 0.4; down.lx = e.clientX; down.lt = t; }
+  if (focus && focus.level === 2) {
+    if (down.moved && e.pointerType !== 'mouse') { pan.u = down.u - dx / innerWidth * 0.5; pan.v = down.v0 + dy / innerHeight * 0.5; }
+    return;
   }
+  if (!swipe && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+    if (gate) { openGate(); down = null; return; }               // en la portada, deslizar también entra
+    swipe = { base: focus ? focus.i : clamp(Math.round(current), 0, N - 1), off: 0 };
+    try { renderer.domElement.setPointerCapture(e.pointerId); } catch {}
+  }
+  if (swipe) { swipe.off = -dx / swipeWidth(); kick(); }
 });
-addEventListener('pointerup', e => { if (down && !down.moved && e.target === renderer.domElement) onTap(e); down = null; });
-addEventListener('pointercancel', () => { down = null; });
+function endSwipe() {
+  const fast = Math.abs(down.v) > 0.35;
+  const atEnd = !focus && swipe.base === N - 1 && swipe.off > 0.3;  // pasar el último lleva al contacto
+  // rápido = pasa al siguiente/anterior aunque el dedo se haya movido poco; lento = el más cercano
+  let dest = fast ? swipe.base - Math.sign(down.v) * Math.max(1, Math.round(Math.abs(swipe.off)))
+                  : Math.round(swipe.base + swipe.off);
+  dest = clamp(dest, 0, N - 1);
+  swipe = null;
+  if (atEnd) { window.scrollTo({ top: maxScroll(), behavior: 'smooth' }); return; }
+  if (focus) { focus.i = dest; loadHi(items[dest]); }
+  window.scrollTo({ top: scrollForIndex(dest), behavior: 'instant' });
+  onScroll();
+}
+addEventListener('pointerup', e => {
+  if (swipe && down) endSwipe();
+  else if (down && !down.moved && e.target === renderer.domElement) onTap(e);
+  down = null;
+});
+addEventListener('pointercancel', () => { down = null; swipe = null; });
 
 // ---------- Medidor de rendimiento (agregar ?debug a la URL) ----------
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -355,7 +400,7 @@ function tick() {
   const rawDt = clock.getDelta();
   dt = Math.min(rawDt, 0.1);
   const t = anim;
-  const goal = focus ? focus.i : target;
+  const goal = swipe ? clamp(swipe.base + swipe.off, -0.35, N - 0.65) : focus ? focus.i : target;
   // con el dedo el seguimiento es casi directo (iOS/Android ya suavizan el scroll); con la rueda, algo más suave
   current += (goal - current) * sm(focus ? 0.07 : TOUCH ? 0.3 : 0.12);
   helix.rotation.y = -current * STEP;
