@@ -1,6 +1,15 @@
 # g.ramiart
 
+**🌐 [gramiart.com.ar](https://gramiart.com.ar)**
+
 Landing de las pinturas de g.ramiart: una espiral 3D de lienzos con marco de madera que se recorre con el scroll. Tocás un cuadro y la cámara se acerca; tocás otra vez y ves el detalle.
+
+## Publicación
+
+- Dominio: **gramiart.com.ar** (registrado en NIC Argentina, delegado a `ns1.vercel-dns.com` / `ns2.vercel-dns.com`).
+- `www.gramiart.com.ar` redirige al dominio principal (ver `vercel.json`).
+- Hosting en Vercel: cada push a `main` se publica solo.
+- La vista previa al compartir (`og:url` / `og:image` en `index.html`) apunta a `https://gramiart.com.ar`.
 
 ## Desarrollo
 
@@ -10,10 +19,16 @@ npm run dev       # servidor local
 npm run build     # genera dist/ (lo que publica Vercel)
 ```
 
+Parámetros útiles en la URL:
+
+- `?debug`: medidor de fps, llamadas de dibujo y nivel de calidad.
+- `?q=alta|media|liviana`: fuerza un nivel de calidad (normalmente se ajusta solo según los fps).
+- `?debug&slow=30`: simula un equipo lento para probar la bajada de calidad.
+
 ## Obras
 
 - Imágenes web en `public/img/` (`NN-nombre.webp` + versión liviana `-sm.webp`).
-- Títulos y proporciones en `src/data.js`.
+- Títulos y proporciones en `src/data.js` (por ahora los títulos no se muestran, solo el número de cuadro).
 - Para procesar fotos nuevas: ponerlas en `imgs/`, cargar sus esquinas en `tools/prep-images.cjs` y correr `npm run images`.
 - `tools/make-og.cjs` genera `public/og.jpg` (la vista previa al compartir el link).
 
