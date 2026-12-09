@@ -28,7 +28,7 @@ try {
 } catch {
   document.body.classList.add('no-webgl');
   $('#fallbackGrid').innerHTML = WORKS.map(w =>
-    `<figure><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"><figcaption>${w.title}</figcaption></figure>`).join('');
+    `<figure><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"></figure>`).join('');
   throw new Error('WebGL no disponible: se muestra la grilla');
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -240,8 +240,9 @@ addEventListener('keydown', e => {
 let shown = -1;
 function setInfo(i) {
   if (i === shown) return; shown = i;
-  $('.info .num').textContent = `${String(i + 1).padStart(2, '0')} / ${String(N).padStart(2, '0')}`;
-  $('.info h2').textContent = WORKS[i].title;
+  // por ahora solo el número de cuadro (los títulos están en data.js para cuando se definan)
+  $('.info .cur').textContent = String(i + 1).padStart(2, '0');
+  $('.info .tot').textContent = `/ ${String(N).padStart(2, '0')}`;
   $('.info').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: 'ease-out' });
 }
 
