@@ -153,7 +153,7 @@ const INTRO = 0.07, OUTRO = 0.93, HOLD = TOUCH ? 0.14 : 0.22;   // con el dedo, 
 const ease = x => x * x * (3 - 2 * x);
 const maxScroll = () => maxS;
 const scrollForIndex = i => Math.ceil((INTRO + (i / (N - 1)) * (OUTRO - INTRO)) * maxScroll());
-let target = 0, current = 0, introT = 0, intro = 0, mx = 0, my = 0, focus = null;
+let target = 0, current = 0, introT = 0, intro = 0, mx = 0, my = 0, focus = null, gate = false;
 const el = { intro: $('.intro'), outro: $('.outro'), info: $('.info'), hint: $('.hint') };
 function onScroll() {
   const p = scrollY / maxScroll();
@@ -167,8 +167,30 @@ function onScroll() {
   el.intro.style.opacity = focus ? 0 : 1 - introT;
   el.outro.style.opacity = o; el.outro.classList.toggle('live', o > 0.5);
   el.info.style.opacity = el.hint.style.opacity = inGallery && !focus ? 1 : 0;
+  if (scrollY <= 1 && !focus) lockGate();
 }
 addEventListener('scroll', onScroll, { passive: true });
+
+// ---------- Entrada guiada ----------
+// En la portada la página no scrollea: el primer gesto hacia abajo (dedo, rueda o teclado) lleva directo
+// al primer cuadro y la cámara entra volando. Así un deslizamiento fuerte no se pasa de largo.
+// Al volver arriba del todo, la portada se "traba" de nuevo para el próximo ingreso.
+function lockGate() { if (gate || focus) return; gate = true; document.documentElement.style.overflow = 'hidden'; }
+function openGate(i = 0) {
+  if (!gate) return; gate = false;
+  document.documentElement.style.overflow = '';
+  window.scrollTo({ top: scrollForIndex(i), behavior: 'instant' });
+  onScroll();
+}
+let touchY = null;
+addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
+addEventListener('touchmove', e => {
+  if (gate && touchY !== null && touchY - e.touches[0].clientY > 24) { touchY = null; openGate(); }
+}, { passive: true });
+addEventListener('wheel', e => { if (gate && e.deltaY > 4) openGate(); }, { passive: true });
+addEventListener('keydown', e => {
+  if (gate && ['ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); openGate(); }
+});
 
 let shown = -1;
 function setInfo(i) {
@@ -215,6 +237,7 @@ function onTap(e) {
     const i = hit.object.userData.i;
     // en la portada (o si tocás otro cuadro) no se abre: la página baja hasta ese cuadro
     if (introT > 0.95 && i === Math.round(current) && Math.abs(target - i) < 0.05) enterFocus(i);
+    else if (gate) openGate(i);
     else window.scrollTo({ top: scrollForIndex(i), behavior: 'smooth' });
     return;
   }
