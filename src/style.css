@@ -56,7 +56,9 @@ body.focus.deep canvas#gl { cursor: zoom-out; }
 .intro h1 { font-size: clamp(56px, 12vw, 160px); line-height: .9; }
 .intro p { color: var(--ink-dim); margin-top: 18px; }
 .info { position: absolute; left: clamp(18px, 5vw, 64px); bottom: clamp(40px, 9vh, 90px); max-width: 70vw; transition: opacity .4s; }
-.info { display: flex; align-items: baseline; gap: 12px; font-variant-numeric: tabular-nums; }
+.info .num { display: flex; align-items: baseline; gap: 12px; font-variant-numeric: tabular-nums; }
+.info .meta { margin-top: 12px; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-dim); }
+.info .med::before { content: '·'; margin: 0 .7em; color: var(--gold); }
 .info .cur { font-family: var(--serif); font-weight: 300; font-size: clamp(40px, 6vw, 72px); line-height: 1; }
 .info .tot { font-size: 13px; letter-spacing: .22em; color: var(--gold); white-space: nowrap; }
 .hint { position: absolute; right: clamp(18px, 5vw, 64px); bottom: clamp(44px, 9vh, 94px); font-size: 11px; letter-spacing: .25em; text-transform: uppercase; color: var(--ink-dim); transition: opacity .4s; }
@@ -66,6 +68,9 @@ body.focus.deep canvas#gl { cursor: zoom-out; }
 body.focus .focus-ui { opacity: 1; visibility: visible; }   /* oculto de verdad: el desenfoque de fondo es caro sobre el 3D */
 .focus-ui .x { all: unset; pointer-events: none; cursor: pointer; position: absolute; top: 72px; right: clamp(14px, 4vw, 40px); width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: rgba(13,11,9,.6); backdrop-filter: blur(6px); font-size: 18px; }
 body.focus .focus-ui .x { pointer-events: auto; }
+/* soporte y medidas de la obra en la vista de cerca */
+.focus-ui .det { position: absolute; top: 72px; left: clamp(14px, 4vw, 40px); height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-radius: 999px; background: rgba(13,11,9,.6); backdrop-filter: blur(6px); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-dim); white-space: nowrap; }
+.focus-ui .det b { font-weight: 400; color: var(--gold); }
 /* botón "Consultar": aparece solo cuando la obra del frente está disponible */
 .cta { position: absolute; right: clamp(18px, 5vw, 64px); bottom: clamp(84px, 14vh, 140px); opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .35s, transform .35s; }
 .cta.on { opacity: 1; transform: none; pointer-events: auto; }
@@ -105,13 +110,18 @@ body.focus.deep .focus-ui .ask { opacity: 0; pointer-events: none; }
 .fallback .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px; }
 .fallback figure img { width: 100%; display: block; border: 10px solid #b58b5a; }
 .fallback figure { position: relative; }
-.fallback figure.sold::after { content: 'Vendida'; position: absolute; left: 18px; bottom: 18px; padding: 4px 10px 4px 22px; border-radius: 999px; font-size: 11px; letter-spacing: .15em; text-transform: uppercase; background: rgba(13,11,9,.75) radial-gradient(circle at 11px 50%, var(--sold) 4px, transparent 5px); }
+.fallback figure.sold::after { content: 'Vendida'; position: absolute; left: 18px; top: 18px; padding: 4px 10px 4px 22px; border-radius: 999px; font-size: 11px; letter-spacing: .15em; text-transform: uppercase; background: rgba(13,11,9,.75) radial-gradient(circle at 11px 50%, var(--sold) 4px, transparent 5px); }
+.fallback figcaption { margin-top: 10px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-dim); }
 .fallback .contact { text-align: center; margin-top: 50px; }
 
 @media (max-width: 760px) {
   .brand nav { gap: 14px; font-size: 11px; }
   .brand .logo { font-size: 21px; }
   .hint { right: auto; left: clamp(18px, 5vw, 64px); bottom: 18px; }
-  .info { bottom: 46px; max-width: calc(100vw - 36px); }
+  .info { bottom: 52px; max-width: calc(100vw - 36px); }
+  .info .meta { margin-top: 8px; font-size: 11px; line-height: 1.6; }
+  .info .med { display: block; }
+  .info .med::before { content: none; }
+  .focus-ui .det { height: auto; max-width: calc(100vw - 100px); flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 14px; border-radius: 14px; white-space: normal; line-height: 1.5; }
   .cta { right: 18px; bottom: 44px; padding: 12px 20px; }
 }

@@ -28,7 +28,7 @@ Parámetros útiles en la URL:
 ## Obras
 
 - Imágenes web en `public/img/` (`NN-nombre.webp` + versión liviana `-sm.webp`).
-- Títulos y proporciones en `src/data.js` (por ahora los títulos no se muestran, solo el número de cuadro).
+- Títulos, proporciones, soporte (`tech`) y medidas (`size`) en `src/data.js`. Por ahora los títulos no se muestran: se ve el número de cuadro con el soporte y las medidas, que también van en el mensaje de WhatsApp.
 - Obra vendida: agregar `sold: true` en `src/data.js` → le aparece el cartelito colgante "Vendido". Las demás muestran el botón "Consultar" (WhatsApp con el número de obra).
 - Para procesar fotos nuevas: ponerlas en `imgs/`, cargar sus esquinas en `tools/prep-images.cjs` y correr `npm run images`.
 - `tools/make-og.cjs` genera `public/og.jpg` (la vista previa al compartir el link).

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORKS, LINKS, img, waFor } from './data.js';
+import { WORKS, LINKS, img, waFor, detail } from './data.js';
 import { fillIcons } from './icons.js';
 
 const $ = s => document.querySelector(s);
@@ -19,7 +19,7 @@ document.querySelectorAll('[data-link]').forEach(a => { a.href = LINKS[a.dataset
 fillIcons();
 document.documentElement.style.setProperty('--n', N);
 $('.year').textContent = new Date().getFullYear();
-$('#srList').innerHTML = WORKS.map(w => `<li>${w.title}</li>`).join('');
+$('#srList').innerHTML = WORKS.map((w, i) => `<li>Obra ${i + 1}: ${detail(w)}${w.sold ? ' (vendida)' : ''}</li>`).join('');
 
 // ---------- Render (si no hay WebGL, se muestra una grilla simple) ----------
 let renderer;
@@ -28,7 +28,7 @@ try {
 } catch {
   document.body.classList.add('no-webgl');
   $('#fallbackGrid').innerHTML = WORKS.map(w =>
-    `<figure${w.sold ? ' class="sold"' : ''}><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"></figure>`).join('');
+    `<figure${w.sold ? ' class="sold"' : ''}><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"><figcaption>${detail(w)}</figcaption></figure>`).join('');
   throw new Error('WebGL no disponible: se muestra la grilla');
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -305,9 +305,11 @@ addEventListener('keydown', e => {
 let shown = -1;
 function setInfo(i) {
   if (i === shown) return; shown = i;
-  // por ahora solo el número de cuadro (los títulos están en data.js para cuando se definan)
+  // número de cuadro + soporte y medidas (los títulos están en data.js para cuando se definan)
   $('.info .cur').textContent = String(i + 1).padStart(2, '0');
   $('.info .tot').textContent = `/ ${String(N).padStart(2, '0')}`;
+  $('.info .tec').textContent = WORKS[i].tech;
+  $('.info .med').textContent = WORKS[i].size;
   updateCta();
   $('.info').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: 'ease-out' });
 }
@@ -331,6 +333,7 @@ function enterFocus(i) {
   document.body.classList.add('focus'); document.body.classList.remove('deep');
   document.documentElement.style.overflow = 'hidden';
   tip.textContent = TIP1;
+  $('.focus-ui .det').innerHTML = `<b>N° ${String(i + 1).padStart(2, '0')}</b>${detail(WORKS[i])}`;
   updateAsk();
   onScroll();
 }
