@@ -127,16 +127,16 @@ function loadHi(it) {
   });
 }
 
-// ---------- Cartelitos colgantes en el marco ----------
-// Vendidas: "Vendido". Disponibles: "Disponible · tocá para consultar" (abre WhatsApp con el número de obra).
-// Cuelgan de un clavito en la esquina inferior derecha y se hamacan apenas.
+// ---------- Cartelito "Vendido" colgando del marco de las obras vendidas ----------
+// Cuelga de un clavito en la esquina inferior derecha y se hamaca apenas.
+// (Las disponibles no llevan cartel: tienen el botón "Consultar" de abajo a la derecha.)
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
-const TAG_W = 0.84, TAG_H = 0.44, HOLE = 0.11;   // HOLE = posición del agujerito (fracción del ancho, desde la punta)
-function tagTexture(sold) {
+const TAG_W = 0.7, TAG_H = 0.36, HOLE = 0.12;   // HOLE = posición del agujerito (fracción del ancho, desde la punta)
+function tagTexture() {
   return canvasTex(500, 260, (g, w, h) => {
     // papel con la punta y el agujerito a la derecha: así cuelga hacia adentro del cuadro y no se sale de la pantalla
     g.fillStyle = '#f1e8d8'; g.beginPath();
@@ -144,48 +144,34 @@ function tagTexture(sold) {
     g.fillStyle = 'rgba(120,90,50,.18)'; g.fillRect(0, h - 10, w - 70, 10);
     g.fillStyle = '#0d0b09'; g.beginPath(); g.arc(w * (1 - HOLE), h / 2, 13, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#2b2116'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (sold) {
-      g.font = 'italic 300 96px Fraunces, Georgia, serif';
-      g.fillText('Vendido', w * 0.42, h / 2 + 4);
-    } else {
-      g.fillStyle = '#c99a4b'; g.fillRect(0, 0, 14, h);                       // filete dorado: disponible
-      g.fillStyle = '#2b2116'; g.font = 'italic 300 80px Fraunces, Georgia, serif';
-      g.fillText('Disponible', w * 0.43, h / 2 - 26);
-      g.fillStyle = '#8a6424'; g.font = '700 34px Manrope, sans-serif';
-      g.fillText('CONSULTAR ›', w * 0.43, h / 2 + 50);
-    }
+    g.font = 'italic 300 96px Fraunces, Georgia, serif';
+    g.fillText('Vendido', w * 0.42, h / 2 + 4);
   });
 }
 const signs = [];
 (async () => {
   // esperar las tipografías para dibujar el texto con la fuente correcta
-  await Promise.all([document.fonts.load('italic 300 96px Fraunces'), document.fonts.load('700 34px Manrope')]).catch(() => {});
-  const mk = sold => new THREE.MeshLambertMaterial({ map: tagTexture(sold), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
-  const tagMat = { sold: mk(true), free: mk(false) };
+  await Promise.all([document.fonts.load('italic 300 96px Fraunces')]).catch(() => {});
+  const tagMat = new THREE.MeshLambertMaterial({ map: tagTexture(), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
   const tagGeo = new THREE.PlaneGeometry(TAG_W, TAG_H).translate(-TAG_W * (0.5 - HOLE), 0, 0);  // origen en el agujerito
   const strMat = new THREE.MeshLambertMaterial({ color: 0x3a2c1c }), nailMat = new THREE.MeshLambertMaterial({ color: 0x8a6a3a });
-  const strGeo = new THREE.BoxGeometry(0.009, 0.22, 0.004).translate(0, -0.11, 0);
+  const strGeo = new THREE.BoxGeometry(0.008, 0.2, 0.004).translate(0, -0.1, 0);
   const nailGeo = new THREE.SphereGeometry(0.018, 12, 8);
   items.forEach((it, i) => {
-    const sold = !!WORKS[i].sold;
+    if (!WORKS[i].sold) return;
     const grp = new THREE.Group();
     grp.position.set(it.wd / 2 - 0.05, -it.h / 2 - 0.11, 0.075);
     const swing = new THREE.Group();
-    const tag = new THREE.Mesh(tagGeo, sold ? tagMat.sold : tagMat.free);
-    tag.position.y = -0.22; tag.rotation.z = 0.32;
+    const tag = new THREE.Mesh(tagGeo, tagMat);
+    tag.position.y = -0.2; tag.rotation.z = 0.36;
     swing.add(new THREE.Mesh(strGeo, strMat), tag);
     grp.add(new THREE.Mesh(nailGeo, nailMat), swing);
     grp.userData.swing = swing;
-    grp.traverse(o => { if (o.isMesh) { o.userData.i = i; if (!sold) o.userData.consult = true; } });
+    grp.traverse(o => { if (o.isMesh) o.userData.i = i; });
     it.g.add(grp); signs.push(grp);
   });
   kick();
 })();
-// abrir WhatsApp con la obra ya mencionada
-function consult(i) {
-  const w = window.open(waFor(i + 1), '_blank');
-  if (w) w.opener = null; else location.href = waFor(i + 1);   // si el navegador bloquea la ventana nueva
-}
 
 // Polvo dorado flotando en la luz
 const P = SMALL ? 300 : 600, pos = new Float32Array(P * 3);
@@ -271,7 +257,14 @@ const soft = r => r - HOLD * Math.sin(2 * Math.PI * r) / (2 * Math.PI);
 const maxScroll = () => maxS;
 const scrollForIndex = i => Math.ceil((INTRO + (i / (N - 1)) * (OUTRO - INTRO)) * maxScroll());
 let target = 0, current = 0, introT = 0, intro = 0, mx = 0, my = 0, focus = null, gate = false;
-const el = { intro: $('.intro'), outro: $('.outro'), info: $('.info'), hint: $('.hint') };
+const el = { intro: $('.intro'), outro: $('.outro'), info: $('.info'), hint: $('.hint'), cta: $('.cta') };
+let inGal = false;
+// botón "Consultar" (WhatsApp con el número de obra): solo si la obra del frente está disponible
+function updateCta() {
+  const i = clamp(Math.round(current), 0, N - 1);
+  el.cta.classList.toggle('on', inGal && !focus && !WORKS[i].sold);
+  el.cta.href = waFor(i + 1);
+}
 el.hint.textContent = TOUCH ? 'Deslizá ← → · tocá para acercarte' : 'Clic en el cuadro para acercarte';
 function onScroll() {
   const p = scrollY / maxScroll();
@@ -283,6 +276,7 @@ function onScroll() {
   el.intro.style.opacity = focus ? 0 : 1 - introT;
   el.outro.style.opacity = o; el.outro.classList.toggle('live', o > 0.5);
   el.info.style.opacity = el.hint.style.opacity = inGallery && !focus ? 1 : 0;
+  inGal = inGallery; updateCta();
   if (scrollY <= 1 && !focus) lockGate();
 }
 addEventListener('scroll', onScroll, { passive: true });
@@ -314,6 +308,7 @@ function setInfo(i) {
   // por ahora solo el número de cuadro (los títulos están en data.js para cuando se definan)
   $('.info .cur').textContent = String(i + 1).padStart(2, '0');
   $('.info .tot').textContent = `/ ${String(N).padStart(2, '0')}`;
+  updateCta();
   $('.info').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: 'ease-out' });
 }
 
@@ -361,7 +356,6 @@ function onTap(e) {
     if (!hit) return;
     const i = hit.object.userData.i;
     const front = introT > 0.95 && i === Math.round(current) && Math.abs(target - i) < 0.2;
-    if (front && hit.object.userData.consult) return consult(i);          // cartelito "Disponible"
     // en la portada (o si tocás otro cuadro) no se abre: la página baja hasta ese cuadro
     if (front) enterFocus(i);
     else if (gate) openGate(i);
@@ -369,7 +363,6 @@ function onTap(e) {
     return;
   }
   if (!hit || hit.object.userData.i !== focus.i) return exitFocus();       // tocar afuera = volver
-  if (hit.object.userData.consult) return consult(focus.i);
   if (focus.level === 1) {
     const it = items[focus.i], local = it.art.worldToLocal(hit.point.clone());
     focus.level = 2; focus.u = clamp(local.x / it.wd, -0.5, 0.5); focus.v = clamp(local.y / it.h, -0.5, 0.5); pan = { u: 0, v: 0 };

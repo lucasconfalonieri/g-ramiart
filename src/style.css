@@ -66,6 +66,9 @@ body.focus.deep canvas#gl { cursor: zoom-out; }
 body.focus .focus-ui { opacity: 1; visibility: visible; }   /* oculto de verdad: el desenfoque de fondo es caro sobre el 3D */
 .focus-ui .x { all: unset; pointer-events: none; cursor: pointer; position: absolute; top: 72px; right: clamp(14px, 4vw, 40px); width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: rgba(13,11,9,.6); backdrop-filter: blur(6px); font-size: 18px; }
 body.focus .focus-ui .x { pointer-events: auto; }
+/* botón "Consultar": aparece solo cuando la obra del frente está disponible */
+.cta { position: absolute; right: clamp(18px, 5vw, 64px); bottom: clamp(84px, 14vh, 140px); opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .35s, transform .35s; }
+.cta.on { opacity: 1; transform: none; pointer-events: auto; }
 /* consultar por WhatsApp: solo en la vista de cerca de una obra disponible */
 .focus-ui .ask { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .3s; }
 body.focus.free .focus-ui .ask { opacity: 1; pointer-events: auto; }
@@ -110,4 +113,5 @@ body.focus.deep .focus-ui .ask { opacity: 0; pointer-events: none; }
   .brand .logo { font-size: 21px; }
   .hint { right: auto; left: clamp(18px, 5vw, 64px); bottom: 18px; }
   .info { bottom: 46px; max-width: calc(100vw - 36px); }
+  .cta { right: 18px; bottom: 44px; padding: 12px 20px; }
 }
