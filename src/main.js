@@ -130,7 +130,7 @@ function fitDist(it, fh, fw) {
 const INTRO = 0.07, OUTRO = 0.93, HOLD = 0.22;
 const ease = x => x * x * (3 - 2 * x);
 const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
-const scrollForIndex = i => (INTRO + (i / (N - 1)) * (OUTRO - INTRO)) * maxScroll();
+const scrollForIndex = i => Math.ceil((INTRO + (i / (N - 1)) * (OUTRO - INTRO)) * maxScroll());
 let target = 0, current = 0, introT = 0, intro = 0, mx = 0, my = 0, focus = null;
 function onScroll() {
   const p = scrollY / maxScroll();
@@ -141,7 +141,7 @@ function onScroll() {
   introT = Math.min(p / INTRO, 1);
   const o = clamp((p - OUTRO) / (1 - OUTRO), 0, 1);
   const inGallery = p > INTRO * 0.5 && o < 0.3;
-  $('.intro').style.opacity = 1 - introT;
+  $('.intro').style.opacity = focus ? 0 : 1 - introT;
   $('.outro').style.opacity = o; $('.outro').classList.toggle('live', o > 0.5);
   $('.info').style.opacity = inGallery && !focus ? 1 : 0;
   $('.hint').style.opacity = inGallery && !focus ? 1 : 0;
@@ -191,8 +191,9 @@ function onTap(e) {
   if (!focus) {
     if (!hit) return;
     const i = hit.object.userData.i;
-    if (i === Math.round(current)) enterFocus(i);
-    else window.scrollTo({ top: scrollForIndex(i), behavior: 'smooth' });   // si tocás otro, la espiral lo trae
+    // en la portada (o si tocás otro cuadro) no se abre: la página baja hasta ese cuadro
+    if (introT > 0.95 && i === Math.round(current) && Math.abs(target - i) < 0.05) enterFocus(i);
+    else window.scrollTo({ top: scrollForIndex(i), behavior: 'smooth' });
     return;
   }
   if (!hit || hit.object.userData.i !== focus.i) return exitFocus();       // tocar afuera = volver
