@@ -8,6 +8,10 @@ const $ = s => document.querySelector(s);
 const N = WORKS.length;
 const SMALL = Math.min(innerWidth, innerHeight) < 700;
 const TOUCH = matchMedia('(pointer: coarse)').matches;
+// "kick" marca actividad: el render se pausa solo cuando no hay nada moviéndose ni interacción (ahorra batería y calor)
+let lastActive = performance.now();
+function kick() { lastActive = performance.now(); }
+for (const ev of ['scroll', 'pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown']) addEventListener(ev, kick, { passive: true });
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 // ---------- Contenido fijo ----------
@@ -27,8 +31,6 @@ try {
     `<figure><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"><figcaption>${w.title}</figcaption></figure>`).join('');
   throw new Error('WebGL no disponible: se muestra la grilla');
 }
-// en el celular 1.5x alcanza (los iPhone son 3x): casi la mitad de píxeles a pintar por frame
-renderer.setPixelRatio(Math.min(devicePixelRatio, SMALL ? 1.5 : 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
@@ -37,7 +39,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0d0b09);
 scene.fog = new THREE.Fog(0x0d0b09, 6, 15);
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // reflejos suaves en la madera
+const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // reflejos suaves en la madera
+scene.environment = envMap;
 scene.environmentIntensity = 0.35;
 const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 60);
 
@@ -48,7 +51,8 @@ key.position.set(0, 4, 9); scene.add(key, key.target);
 // ---------- Carga con barra de progreso ----------
 const manager = new THREE.LoadingManager();
 manager.onProgress = (_, done, total) => { $('.loader .bar b').style.transform = `scaleX(${done / total})`; };
-manager.onLoad = () => setTimeout(() => $('.loader').classList.add('done'), 300);
+let loaded = false;
+manager.onLoad = () => { loaded = true; kick(); setTimeout(() => $('.loader').classList.add('done'), 300); };
 const loader = new THREE.TextureLoader(manager);
 
 // ---------- Marco de madera ----------
@@ -68,6 +72,7 @@ const woodTex = (() => {
 // el tono de cada parte va en colores por vértice que tiñen la veta. Así cada cuadro son 2 llamadas
 // de dibujo (marco + pintura) en vez de 14, que es lo que más pesa en el celular.
 const frameMat = new THREE.MeshStandardMaterial({ map: woodTex, vertexColors: true, roughness: 0.65 });
+const frameLite = new THREE.MeshLambertMaterial({ map: woodTex, vertexColors: true });   // versión liviana
 const base = new THREE.Color(0xb58b5a);
 const tint = hex => { const c = new THREE.Color(hex); return [c.r / base.r, c.g / base.g, c.b / base.b]; };
 const T_WOOD = [1, 1, 1], T_DARK = tint(0x5a3d22), T_SIDE = tint(0x2a241d);
@@ -96,17 +101,19 @@ const helix = new THREE.Group(); scene.add(helix);
 const items = WORKS.map((w, i) => {
   const h = 2.2, wd = h * w.ratio;
   const tex = loader.load(img(w.slug, SMALL));
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const art = new THREE.Mesh(new THREE.PlaneGeometry(wd, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = SMALL ? 4 : 8;
+  const mats = { std: new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }), lite: new THREE.MeshLambertMaterial({ map: tex }) };
+  const art = new THREE.Mesh(new THREE.PlaneGeometry(wd, h), mats.std);
   art.position.z = 0.041;   // apenas delante del bastidor
   const g = new THREE.Group();
   const a = i * STEP;
   g.position.set(Math.sin(a) * R, -i * DY, Math.cos(a) * R);
   g.rotation.y = a;
-  g.add(art, new THREE.Mesh(frameGeometry(wd, h), frameMat));
+  const frame = new THREE.Mesh(frameGeometry(wd, h), frameMat);
+  g.add(art, frame);
   g.traverse(o => { if (o.isMesh) o.userData.i = i; });   // tocar el cuadro o el marco cuenta igual
   helix.add(g);
-  return { g, art, wd, h, slug: w.slug, hi: !SMALL };
+  return { g, art, frame, mats, wd, h, slug: w.slug, hi: !SMALL };
 });
 // En el celular se cargan versiones livianas; al acercarse a un cuadro se trae la imagen en alta
 const hiLoader = new THREE.TextureLoader();
@@ -114,7 +121,9 @@ function loadHi(it) {
   if (it.hi) return; it.hi = true;
   hiLoader.load(img(it.slug), tex => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    const front = it.art.material; front.map.dispose(); front.map = tex; front.needsUpdate = true;
+    it.mats.std.map.dispose();
+    for (const m of [it.mats.std, it.mats.lite]) { m.map = tex; m.needsUpdate = true; }
+    kick();
   });
 }
 
@@ -135,12 +144,48 @@ function resize() {
   if (w === vw && Math.abs(h - vh) < 160) return;
   vw = w; vh = h;
   renderer.setSize(w, h, false);
+  kick();
   camera.aspect = w / h;
   camera.fov = camera.aspect < 0.8 ? 50 : 42;
   camera.updateProjectionMatrix();
   maxS = Math.max(1, document.documentElement.scrollHeight - innerHeight);
 }
 addEventListener('resize', resize); resize();
+
+// ---------- Calidad adaptable ----------
+// alta: resolución 2x (compu) o 1.5x (celular), materiales con reflejos y polvo dorado
+// media: resolución 1.25x · liviana: resolución 1x, materiales simples y sin polvo
+// Arranca en alta; si el equipo no sostiene ~48 fps mientras se mueve, baja un escalón solo (nunca vuelve a subir).
+// Se puede forzar con ?q=alta | media | liviana
+const LEVELS = [
+  { name: 'alta',    dpr: SMALL ? 1.5 : 2, rich: true },
+  { name: 'media',   dpr: 1.25,            rich: true },
+  { name: 'liviana', dpr: 1,               rich: false },
+];
+const forced = LEVELS.findIndex(l => l.name === new URLSearchParams(location.search).get('q'));
+let level = -1;
+function setQuality(n) {
+  level = n; const L = LEVELS[n];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, L.dpr));
+  renderer.setSize(vw, vh, false);
+  scene.environment = L.rich ? envMap : null;
+  dust.visible = L.rich;
+  items.forEach(it => { it.art.material = L.rich ? it.mats.std : it.mats.lite; it.frame.material = L.rich ? frameMat : frameLite; });
+  kick();
+}
+setQuality(forced >= 0 ? forced : 0);
+let win = { t: 0, f: 0, bad: 0 }, hold = 2.5;
+function adapt(dt) {
+  if (forced >= 0 || level >= LEVELS.length - 1 || !loaded || focus) return;
+  // pestaña oculta o un frame muy largo (p. ej. volver de otra app): no cuenta como lentitud del equipo
+  if (document.hidden || dt > 0.2) { win = { t: 0, f: 0, bad: 0 }; return; }
+  if (hold > 0) { hold -= dt; return; }          // tiempo de gracia tras cargar o cambiar de nivel
+  win.t += dt; win.f++;
+  if (win.t < 1.5) return;
+  win.bad = win.f / win.t < 48 ? win.bad + 1 : 0;
+  win.t = 0; win.f = 0;
+  if (win.bad >= 2) { win.bad = 0; hold = 2; setQuality(level + 1); }
+}
 // Distancia de cámara para que el cuadro (con marco) ocupe fh del alto y fw del ancho
 function fitDist(it, fh, fw) {
   const W = (it.wd + PAD) * GROW, H = (it.h + PAD) * GROW;
@@ -277,7 +322,7 @@ function meter() {
   fFrames++; fWorst = Math.max(fWorst, dt);
   if (now - fT0 >= 1000) {
     const fps = fFrames * 1000 / (now - fT0), info = renderer.info.render;
-    dbg.textContent = `fps ${fps.toFixed(0)}  peor ${fWorst.toFixed(0)}ms\ndraw calls ${info.calls}  tris ${info.triangles}\ndpr ${renderer.getPixelRatio()}  canvas ${renderer.domElement.width}x${renderer.domElement.height}`;
+    dbg.textContent = `fps ${fps.toFixed(0)}  peor ${fWorst.toFixed(0)}ms  calidad ${LEVELS[level].name}\ndraw calls ${info.calls}  tris ${info.triangles}\ndpr ${renderer.getPixelRatio()}  canvas ${renderer.domElement.width}x${renderer.domElement.height}`;
     window.__perf = { fps, worst: fWorst, calls: info.calls, tris: info.triangles };
     fFrames = 0; fT0 = now; fWorst = 0;
   }
@@ -291,9 +336,13 @@ let camZ = R + 7;
 // suavizado independiente de los fps: si el teléfono baja a 30 fps, el movimiento no se vuelve lento
 let dt = 1 / 60;
 const sm = k => 1 - Math.pow(1 - k, dt * 60);
+let anim = 0, wasActive = false;
+const SLOW = DEBUG ? +new URLSearchParams(location.search).get('slow') || 0 : 0;   // ?debug&slow=25 simula un equipo lento
 function tick() {
-  dt = Math.min(clock.getDelta(), 0.1);
-  const t = clock.elapsedTime;
+  requestAnimationFrame(tick);
+  const rawDt = clock.getDelta();
+  dt = Math.min(rawDt, 0.1);
+  const t = anim;
   const goal = focus ? focus.i : target;
   current += (goal - current) * sm(TOUCH ? 0.1 : 0.07);
   helix.rotation.y = -current * STEP;
@@ -330,10 +379,22 @@ function tick() {
   camPos.lerp(wantPos, sm(k)); camLook.lerp(wantLook, sm(k));
   camera.position.copy(camPos); camera.lookAt(camLook);
 
+  // ¿hay algo moviéndose? si no, y nadie toca nada hace 1.5 s, no se vuelve a dibujar el mismo cuadro
+  const moving = Math.abs(goal - current) > 1e-3 || Math.abs(introT - intro) > 1e-3 ||
+    camPos.distanceToSquared(wantPos) > 1e-6 || camLook.distanceToSquared(wantLook) > 1e-6;
+  if (!moving && performance.now() - lastActive > 1500) {
+    wasActive = false;
+    if (DEBUG) dbg.dataset.pausa = '1';
+    return;
+  }
+  anim += dt;
   dust.rotation.y = t * 0.02; dust.position.y = Math.sin(t * 0.2) * 0.2;
+  if (SLOW) { const s0 = performance.now(); while (performance.now() - s0 < SLOW); }
   renderer.render(scene, camera);
+  if (wasActive) adapt(rawDt);       // solo se mide con frames seguidos (no justo después de una pausa)
+  wasActive = true;
   if (DEBUG) meter();
-  requestAnimationFrame(tick);
 }
 onScroll();
 tick();
+window.__q = () => ({ level: LEVELS[level].name, dpr: renderer.getPixelRatio(), paused: !wasActive });
