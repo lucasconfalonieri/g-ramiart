@@ -173,6 +173,32 @@ const signs = [];
   kick();
 })();
 
+// ---------- Medida grabada en el marco (listón de arriba, a la derecha) ----------
+// Todas las medidas van en una sola imagen (un renglón por obra) y un solo material;
+// cada cuadro usa un rectángulo chiquito que apunta a su renglón.
+const SZ_ROW = 80, SZ_W = 1.45, SZ_H = SZ_W * SZ_ROW / 1024;
+(async () => {
+  await document.fonts.load('600 60px Manrope').catch(() => {});
+  const tex = canvasTex(1024, 1024, g => {
+    g.fillStyle = 'rgba(48,30,14,.85)';          // tono de madera quemada: se lee pero no grita
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.font = '600 60px Manrope, system-ui, sans-serif';
+    if ('letterSpacing' in g) g.letterSpacing = '4px';
+    WORKS.forEach((w, i) => g.fillText(w.size, 1016, i * SZ_ROW + SZ_ROW / 2 + 2));
+  });
+  const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false });
+  items.forEach((it, i) => {
+    const geo = new THREE.PlaneGeometry(SZ_W, SZ_H).translate(-SZ_W / 2, 0, 0);   // origen en el borde derecho
+    const v1 = 1 - i * SZ_ROW / 1024, v0 = 1 - (i + 1) * SZ_ROW / 1024;
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, v1, 1, v1, 0, v0, 1, v0], 2));
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set((it.wd + 0.07) / 2 - 0.02, (it.h + 0.07) / 2 + 0.075, 0.061);   // centrado en el listón de arriba
+    m.userData.i = i;
+    it.g.add(m);
+  });
+  kick();
+})();
+
 // Polvo dorado flotando en la luz
 const P = SMALL ? 300 : 600, pos = new Float32Array(P * 3);
 for (let i = 0; i < P; i++) { pos[i * 3] = (Math.random() - .5) * 16; pos[i * 3 + 1] = (Math.random() - .5) * 14; pos[i * 3 + 2] = (Math.random() - .5) * 12; }
