@@ -431,7 +431,6 @@ function meter() {
   if (now - fT0 >= 1000) {
     const fps = fFrames * 1000 / (now - fT0), info = renderer.info.render;
     dbg.textContent = `fps ${fps.toFixed(0)}  peor ${fWorst.toFixed(0)}ms  calidad ${LEVELS[level].name}\ndraw calls ${info.calls}  tris ${info.triangles}\ndpr ${renderer.getPixelRatio()}  canvas ${renderer.domElement.width}x${renderer.domElement.height}`;
-    window.__perf = { fps, worst: fWorst, calls: info.calls, tris: info.triangles };
     fFrames = 0; fT0 = now; fWorst = 0;
   }
 }
@@ -494,7 +493,6 @@ function tick() {
     camPos.distanceToSquared(wantPos) > 1e-6 || camLook.distanceToSquared(wantLook) > 1e-6;
   if (!moving && performance.now() - lastActive > 1500) {
     wasActive = false;
-    if (DEBUG) dbg.dataset.pausa = '1';
     return;
   }
   anim += dt;
@@ -508,4 +506,3 @@ function tick() {
 }
 onScroll();
 tick();
-window.__q = () => ({ level: LEVELS[level].name, dpr: renderer.getPixelRatio(), paused: !wasActive });
