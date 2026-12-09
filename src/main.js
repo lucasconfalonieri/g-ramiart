@@ -1,0 +1,271 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { WORKS, LINKS, img } from './data.js';
+import { fillIcons } from './icons.js';
+
+const $ = s => document.querySelector(s);
+const N = WORKS.length;
+const SMALL = Math.min(innerWidth, innerHeight) < 700;
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+
+// ---------- Contenido fijo ----------
+document.querySelectorAll('[data-link]').forEach(a => { a.href = LINKS[a.dataset.link]; });
+fillIcons();
+document.documentElement.style.setProperty('--n', N);
+$('.year').textContent = new Date().getFullYear();
+$('#srList').innerHTML = WORKS.map(w => `<li>${w.title}</li>`).join('');
+
+// ---------- Render (si no hay WebGL, se muestra una grilla simple) ----------
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true });
+} catch {
+  document.body.classList.add('no-webgl');
+  $('#fallbackGrid').innerHTML = WORKS.map(w =>
+    `<figure><img src="${img(w.slug, true)}" alt="${w.title}" loading="lazy"><figcaption>${w.title}</figcaption></figure>`).join('');
+  throw new Error('WebGL no disponible: se muestra la grilla');
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0b09);
+scene.fog = new THREE.Fog(0x0d0b09, 6, 15);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // reflejos suaves en la madera
+scene.environmentIntensity = 0.35;
+const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 60);
+
+scene.add(new THREE.AmbientLight(0xfff1dc, 0.6));
+const key = new THREE.SpotLight(0xffe2b8, 70, 22, Math.PI / 5, 0.6, 1.6);
+key.position.set(0, 4, 9); scene.add(key, key.target);
+
+// ---------- Carga con barra de progreso ----------
+const manager = new THREE.LoadingManager();
+manager.onProgress = (_, done, total) => { $('.loader .bar b').style.transform = `scaleX(${done / total})`; };
+manager.onLoad = () => setTimeout(() => $('.loader').classList.add('done'), 300);
+const loader = new THREE.TextureLoader(manager);
+
+// ---------- Marco de madera ----------
+const woodTex = (() => {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = '#b58b5a'; g.fillRect(0, 0, 512, 64);
+  for (let i = 0; i < 70; i++) {
+    g.strokeStyle = `rgba(${90 + Math.random() * 40},${55 + Math.random() * 25},25,${0.15 + Math.random() * 0.25})`;
+    g.lineWidth = 0.5 + Math.random() * 2; g.beginPath();
+    const y = Math.random() * 64; g.moveTo(0, y);
+    for (let x = 0; x <= 512; x += 32) g.lineTo(x, y + Math.sin(x / 60 + i) * 2.5);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const M = {
+  side:   new THREE.MeshStandardMaterial({ color: 0x2a241d, roughness: 1 }),
+  wood:   new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65 }),
+  woodDk: new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 0.7 }),
+};
+function bars(W, H, fw, depth, mat, z = 0) {
+  const g = new THREE.Group();
+  const add = (w, h, x, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), mat); m.position.set(x, y, z); g.add(m); };
+  add(W + fw * 2, fw, 0, H / 2 + fw / 2); add(W + fw * 2, fw, 0, -H / 2 - fw / 2);
+  add(fw, H, -W / 2 - fw / 2, 0); add(fw, H, W / 2 + fw / 2, 0);
+  return g;
+}
+const PAD = 0.37; // lo que suma el marco alrededor del cuadro
+
+// ---------- Espiral de cuadros ----------
+const R = 3.4, STEP = (Math.PI * 2) / 6.5, DY = 0.95, GROW = 1.12;
+const helix = new THREE.Group(); scene.add(helix);
+const items = WORKS.map((w, i) => {
+  const h = 2.2, wd = h * w.ratio;
+  const tex = loader.load(img(w.slug, SMALL));
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const art = new THREE.Mesh(new THREE.BoxGeometry(wd, h, 0.06),
+    [M.side, M.side, M.side, M.side, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }), M.side]);
+  art.position.z = 0.01;
+  const g = new THREE.Group();
+  const a = i * STEP;
+  g.position.set(Math.sin(a) * R, -i * DY, Math.cos(a) * R);
+  g.rotation.y = a;
+  g.add(art, bars(wd, h, 0.035, 0.1, M.woodDk, 0.02), bars(wd + 0.07, h + 0.07, 0.15, 0.12, M.wood, 0));
+  g.traverse(o => { if (o.isMesh) o.userData.i = i; });   // tocar el cuadro o el marco cuenta igual
+  helix.add(g);
+  return { g, art, wd, h, slug: w.slug, hi: !SMALL };
+});
+// En el celular se cargan versiones livianas; al acercarse a un cuadro se trae la imagen en alta
+const hiLoader = new THREE.TextureLoader();
+function loadHi(it) {
+  if (it.hi) return; it.hi = true;
+  hiLoader.load(img(it.slug), tex => {
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const front = it.art.material[4]; front.map.dispose(); front.map = tex; front.needsUpdate = true;
+  });
+}
+
+// Polvo dorado flotando en la luz
+const P = SMALL ? 300 : 600, pos = new Float32Array(P * 3);
+for (let i = 0; i < P; i++) { pos[i * 3] = (Math.random() - .5) * 16; pos[i * 3 + 1] = (Math.random() - .5) * 14; pos[i * 3 + 2] = (Math.random() - .5) * 12; }
+const dust = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)),
+  new THREE.PointsMaterial({ color: 0xc99a4b, size: 0.025, transparent: true, opacity: 0.55, depthWrite: false }));
+scene.add(dust);
+
+// ---------- Responsive ----------
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 0.8 ? 50 : 42;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+// Distancia de cámara para que el cuadro (con marco) ocupe fh del alto y fw del ancho
+function fitDist(it, fh, fw) {
+  const W = (it.wd + PAD) * GROW, H = (it.h + PAD) * GROW;
+  const tv = Math.tan(camera.fov * Math.PI / 360);
+  return Math.max(H / (2 * tv * fh), W / (2 * tv * camera.aspect * fw));
+}
+
+// ---------- Scroll → espiral (fluido, con una pausa suave en cada cuadro) ----------
+const INTRO = 0.07, OUTRO = 0.93, HOLD = 0.22;
+const ease = x => x * x * (3 - 2 * x);
+const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
+const scrollForIndex = i => (INTRO + (i / (N - 1)) * (OUTRO - INTRO)) * maxScroll();
+let target = 0, current = 0, introT = 0, intro = 0, mx = 0, my = 0, focus = null;
+function onScroll() {
+  const p = scrollY / maxScroll();
+  const r = clamp((p - INTRO) / (OUTRO - INTRO), 0, 1) * (N - 1);
+  const i = Math.floor(r), f = r - i;
+  // cerca de cada cuadro el giro se frena: es cómodo quedarse mirándolo
+  target = Math.min(i + ease(clamp((f - HOLD) / (1 - 2 * HOLD), 0, 1)), N - 1);
+  introT = Math.min(p / INTRO, 1);
+  const o = clamp((p - OUTRO) / (1 - OUTRO), 0, 1);
+  const inGallery = p > INTRO * 0.5 && o < 0.3;
+  $('.intro').style.opacity = 1 - introT;
+  $('.outro').style.opacity = o; $('.outro').classList.toggle('live', o > 0.5);
+  $('.info').style.opacity = inGallery && !focus ? 1 : 0;
+  $('.hint').style.opacity = inGallery && !focus ? 1 : 0;
+}
+addEventListener('scroll', onScroll, { passive: true });
+
+let shown = -1;
+function setInfo(i) {
+  if (i === shown) return; shown = i;
+  $('.info .num').textContent = `${String(i + 1).padStart(2, '0')} / ${String(N).padStart(2, '0')}`;
+  $('.info h2').textContent = WORKS[i].title;
+  $('.info').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: 'ease-out' });
+}
+
+// ---------- Modo "de cerca" ----------
+// nivel 1: el cuadro llena la pantalla · nivel 2: acercamiento al punto tocado (se recorre con el mouse o arrastrando)
+let pan = { u: 0, v: 0 };
+const tip = $('.focus-ui .tip');
+const TIP1 = 'Tocá para ver el detalle';
+const TIP2 = SMALL ? 'Arrastrá para recorrer · tocá para alejar' : 'Mové el mouse para recorrer · clic para alejar';
+function enterFocus(i) {
+  focus = { i, level: 1, u: 0, v: 0 }; pan = { u: 0, v: 0 };
+  loadHi(items[i]);
+  document.body.classList.add('focus'); document.body.classList.remove('deep');
+  document.documentElement.style.overflow = 'hidden';
+  tip.textContent = TIP1;
+  onScroll();
+}
+function exitFocus() {
+  if (!focus) return; focus = null;
+  document.body.classList.remove('focus', 'deep');
+  document.documentElement.style.overflow = '';
+  onScroll();
+}
+$('.focus-ui .x').onclick = exitFocus;
+addEventListener('keydown', e => { if (e.key === 'Escape') exitFocus(); });
+addEventListener('wheel', e => { if (focus && Math.abs(e.deltaY) > 8) exitFocus(); }, { passive: true });
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pick(e) {
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObjects(helix.children, true)[0];
+}
+function onTap(e) {
+  const hit = pick(e);
+  if (!focus) {
+    if (!hit) return;
+    const i = hit.object.userData.i;
+    if (i === Math.round(current)) enterFocus(i);
+    else window.scrollTo({ top: scrollForIndex(i), behavior: 'smooth' });   // si tocás otro, la espiral lo trae
+    return;
+  }
+  if (!hit || hit.object.userData.i !== focus.i) return exitFocus();       // tocar afuera = volver
+  if (focus.level === 1) {
+    const it = items[focus.i], local = it.art.worldToLocal(hit.point.clone());
+    focus.level = 2; focus.u = clamp(local.x / it.wd, -0.5, 0.5); focus.v = clamp(local.y / it.h, -0.5, 0.5); pan = { u: 0, v: 0 };
+    document.body.classList.add('deep'); tip.textContent = TIP2;
+  } else {
+    focus.level = 1; document.body.classList.remove('deep'); tip.textContent = TIP1;
+  }
+}
+
+// tap vs arrastre (para recorrer el detalle con el dedo)
+let down = null;
+renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, u: pan.u, v: pan.v, moved: false }; });
+addEventListener('pointermove', e => {
+  mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5;
+  if (!down) return;
+  const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  if (Math.hypot(dx, dy) > 8) down.moved = true;
+  if (focus && focus.level === 2 && down.moved && e.pointerType !== 'mouse') {
+    pan.u = down.u - dx / innerWidth * 0.5; pan.v = down.v + dy / innerHeight * 0.5;
+  }
+});
+addEventListener('pointerup', e => { if (down && !down.moved && e.target === renderer.domElement) onTap(e); down = null; });
+addEventListener('pointercancel', () => { down = null; });
+
+// ---------- Loop ----------
+const clock = new THREE.Clock();
+const camPos = new THREE.Vector3(0, 3, R + 16), camLook = new THREE.Vector3(0, -3, R - 2);
+const wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
+let camZ = R + 7;
+function tick() {
+  const t = clock.getElapsedTime();
+  const goal = focus ? focus.i : target;
+  current += (goal - current) * 0.07;
+  helix.rotation.y = -current * STEP;
+  helix.position.y = current * DY;
+  const ai = clamp(Math.round(current), 0, N - 1), it = items[ai];
+  setInfo(ai);
+  items.forEach((x, i) => {
+    const act = Math.max(0, 1 - Math.abs(i - current) * 1.6);   // 1 = cuadro al frente
+    x.g.scale.setScalar(1 + act * (GROW - 1));
+    x.g.position.y = -i * DY + Math.sin(t * 0.8 + i) * 0.04 * (1 - act);
+  });
+
+  intro += (introT - intro) * 0.06;
+  const far = 1 - intro;   // al principio la cámara está lejos viendo toda la espiral
+  scene.fog.near = 6 + far * 8; scene.fog.far = 15 + far * 12;
+  const tv = Math.tan(camera.fov * Math.PI / 360);
+
+  if (focus && focus.level === 2) {
+    const d = fitDist(it, 0.92, 0.94) / 2.6;   // detalle ~2.6x
+    const mu = SMALL ? 0 : mx * 0.6, mv = SMALL ? 0 : -my * 0.6;
+    const u = clamp(focus.u + pan.u + mu, -0.42, 0.42), v = clamp(focus.v + pan.v + mv, -0.42, 0.42);
+    const x = u * it.wd * GROW, y = v * it.h * GROW;
+    wantPos.set(x, y, R + d); wantLook.set(x, y, R);
+  } else if (focus) {
+    const d = fitDist(it, 0.86, 0.86);
+    wantPos.set(mx * 0.12, -my * 0.08, R + d); wantLook.set(0, 0, R);
+  } else {
+    camZ += (R + fitDist(it, 0.6, SMALL ? 0.86 : 0.62) - camZ) * 0.05;
+    const lift = (camZ - R) * tv * 0.08;   // deja aire abajo para el título
+    wantPos.set(mx * 0.8, -my * 0.5 - lift + far * 3.2, camZ + far * 9);
+    wantLook.set(0, -lift - far * 3.5, R - 2);
+  }
+  const k = focus ? 0.08 : 0.2;
+  camPos.lerp(wantPos, k); camLook.lerp(wantLook, k);
+  camera.position.copy(camPos); camera.lookAt(camLook);
+
+  dust.rotation.y = t * 0.02; dust.position.y = Math.sin(t * 0.2) * 0.2;
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+onScroll();
+tick();
