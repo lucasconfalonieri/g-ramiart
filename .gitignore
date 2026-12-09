@@ -2,6 +2,5 @@ node_modules/
 dist/
 .vercel/
 .claude/
-# fotos originales (con fondo y perspectiva) y prototipos: quedan solo en local
+# fotos originales (con fondo y perspectiva): quedan solo en local
 imgs/
-prototipos/
