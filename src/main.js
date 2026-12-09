@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORKS, LINKS, img, waFor } from './data.js';
+import { WORKS, LINKS, img } from './data.js';
 import { fillIcons } from './icons.js';
 
 const $ = s => document.querySelector(s);
@@ -94,9 +94,6 @@ function frameGeometry(wd, h) {
   return mergeGeometries(parts);
 }
 const PAD = 0.37; // lo que suma el marco alrededor del cuadro
-// "Vendida": punto rojo pegado en la esquina del marco, como los stickers de las galerías
-const soldGeo = new THREE.CircleGeometry(0.075, 28);
-const soldMat = new THREE.MeshBasicMaterial({ color: 0xc0392b, toneMapped: false });
 
 // ---------- Espiral de cuadros ----------
 const R = 3.4, STEP = (Math.PI * 2) / 6.5, DY = 0.95, GROW = 1.12;
@@ -114,11 +111,6 @@ const items = WORKS.map((w, i) => {
   g.rotation.y = a;
   const frame = new THREE.Mesh(frameGeometry(wd, h), frameMat);
   g.add(art, frame);
-  if (w.sold) {
-    const dot = new THREE.Mesh(soldGeo, soldMat);
-    dot.position.set(wd / 2 + 0.11, -h / 2 - 0.11, 0.062);   // esquina inferior derecha, sobre la madera
-    g.add(dot);
-  }
   g.traverse(o => { if (o.isMesh) o.userData.i = i; });   // tocar el cuadro o el marco cuenta igual
   helix.add(g);
   return { g, art, frame, mats, wd, h, slug: w.slug, hi: !SMALL };
@@ -134,6 +126,116 @@ function loadHi(it) {
     kick();
   });
 }
+
+// ---------- Cartel "VENDIDO" en el marco de las obras vendidas ----------
+// Tres estilos para elegir con ?cartel=placa | cinta | colgante (por defecto: placa)
+const CARTEL = new URLSearchParams(location.search).get('cartel') || 'placa';
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+// texto con espaciado entre letras (no todos los navegadores lo soportan en canvas)
+function spaced(g, text, cx, cy, gap) {
+  const ws = [...text].map(ch => g.measureText(ch).width);
+  let x = cx - (ws.reduce((a, b) => a + b, 0) + gap * (text.length - 1)) / 2;
+  g.textAlign = 'left'; g.textBaseline = 'middle';
+  [...text].forEach((ch, k) => { g.fillText(ch, x, cy); x += ws[k] + gap; });
+}
+const FRAME_OUT = 0.185;   // cuánto sobresale el marco desde el borde de la pintura
+const SIGNS = {
+  // Placa dorada atornillada en el listón de abajo, como las chapitas de los museos
+  placa: () => {
+    const tex = canvasTex(640, 160, (g, w, h) => {
+      const grd = g.createLinearGradient(0, 0, 0, h);
+      grd.addColorStop(0, '#ecd08c'); grd.addColorStop(0.45, '#c99a4b'); grd.addColorStop(1, '#94692a');
+      g.fillStyle = grd; g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(70,45,10,.6)'; g.lineWidth = 5; g.strokeRect(14, 14, w - 28, h - 28);
+      g.fillStyle = 'rgba(70,45,10,.55)';
+      for (const x of [34, w - 34]) { g.beginPath(); g.arc(x, h / 2, 7, 0, Math.PI * 2); g.fill(); }   // tornillos
+      g.fillStyle = '#3b2a0e'; g.font = '700 62px Manrope, sans-serif';
+      spaced(g, 'VENDIDO', w / 2, h / 2 + 3, 16);
+    });
+    const front = new THREE.MeshLambertMaterial({ map: tex }), side = new THREE.MeshLambertMaterial({ color: 0x9c7430 });
+    const geo = new THREE.BoxGeometry(0.74, 0.185, 0.02);
+    return it => {
+      const m = new THREE.Mesh(geo, [side, side, side, side, front, side]);
+      m.position.set(0, -it.h / 2 - 0.11, 0.07);
+      return m;
+    };
+  },
+  // Cinta roja cruzando la esquina superior derecha del marco
+  cinta: () => {
+    const a1 = 0.4, a2 = 0.72, r2 = Math.SQRT2;
+    const tex = canvasTex(1024, 220, (g, w, h) => {
+      g.fillStyle = '#a8231b'; g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,240,220,.85)'; g.fillRect(0, 16, w, 4); g.fillRect(0, h - 20, w, 4);
+      g.fillStyle = '#fbefe0'; g.font = '700 84px Manrope, sans-serif';
+      spaced(g, 'VENDIDO', w / 2, h / 2 + 4, 12);
+    });
+    // trapecio que sigue el corte de la esquina; la textura se alinea con la diagonal
+    const pts = [[-a2, 0], [0, -a2], [0, -a1], [-a1, 0]];
+    const pos = [], uv = [];
+    for (const [x, y] of pts) {
+      const s = (x - y) / r2, t = (x + y) / r2;
+      pos.push(x, y, 0); uv.push((s + a2 / r2) / (2 * a2 / r2), (t + a2 / r2) / ((a2 - a1) / r2));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex([0, 1, 2, 0, 2, 3]); geo.computeVertexNormals();
+    const mat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
+    return it => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(it.wd / 2 + FRAME_OUT, it.h / 2 + FRAME_OUT, 0.066);
+      return m;
+    };
+  },
+  // Cartelito de papel colgando de un clavito en la esquina inferior derecha
+  colgante: () => {
+    const W = 0.66, H = 0.34, hole = 0.12;   // hole = posición del agujerito (fracción del ancho)
+    const tex = canvasTex(500, 260, (g, w, h) => {
+      g.fillStyle = '#f1e8d8'; g.beginPath();
+      // la punta y el agujerito quedan a la derecha: el cartel cuelga hacia adentro del cuadro y no se sale de la pantalla
+      g.moveTo(0, 0); g.lineTo(w - 70, 0); g.lineTo(w, h / 2); g.lineTo(w - 70, h); g.lineTo(0, h); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(120,90,50,.18)'; g.fillRect(0, h - 10, w - 70, 10);
+      g.fillStyle = '#0d0b09'; g.beginPath(); g.arc(w * (1 - hole), h / 2, 13, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#2b2116'; g.font = 'italic 300 96px Fraunces, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('Vendido', w * 0.42, h / 2 + 4);
+    });
+    const tagMat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
+    const tagGeo = new THREE.PlaneGeometry(W, H).translate(-W * (0.5 - hole), 0, 0);  // el origen queda en el agujerito
+    const strMat = new THREE.MeshLambertMaterial({ color: 0x3a2c1c });
+    const strGeo = new THREE.BoxGeometry(0.008, 0.2, 0.004).translate(0, -0.1, 0);
+    const nail = new THREE.SphereGeometry(0.018, 12, 8);
+    return it => {
+      const grp = new THREE.Group();
+      grp.position.set(it.wd / 2 - 0.05, -it.h / 2 - 0.11, 0.075);
+      const n = new THREE.Mesh(nail, new THREE.MeshLambertMaterial({ color: 0x8a6a3a }));
+      const swing = new THREE.Group();
+      const str = new THREE.Mesh(strGeo, strMat);
+      const tag = new THREE.Mesh(tagGeo, tagMat);
+      tag.position.y = -0.2; tag.rotation.z = 0.38;
+      swing.add(str, tag);
+      grp.add(n, swing);
+      grp.userData.swing = swing;
+      return grp;
+    };
+  },
+};
+const signs = [];
+(async () => {
+  // esperar las tipografías para dibujar el texto con la fuente correcta
+  await Promise.all([document.fonts.load('700 62px Manrope'), document.fonts.load('italic 300 96px Fraunces')]).catch(() => {});
+  const make = (SIGNS[CARTEL] || SIGNS.placa)();
+  items.forEach((it, i) => {
+    if (!WORKS[i].sold) return;
+    const s = make(it);
+    s.traverse(o => { if (o.isMesh) o.userData.i = i; });
+    it.g.add(s); signs.push(s);
+  });
+  kick();
+})();
 
 // Polvo dorado flotando en la luz
 const P = SMALL ? 300 : 600, pos = new Float32Array(P * 3);
@@ -262,10 +364,6 @@ function setInfo(i) {
   // por ahora solo el número de cuadro (los títulos están en data.js para cuando se definan)
   $('.info .cur').textContent = String(i + 1).padStart(2, '0');
   $('.info .tot').textContent = `/ ${String(N).padStart(2, '0')}`;
-  const st = $('.info .state'), sold = WORKS[i].sold;
-  st.className = 'state ' + (sold ? 'sold' : 'free');
-  st.textContent = sold ? 'Vendida' : 'Disponible · consultar';
-  if (sold) st.removeAttribute('href'); else st.href = waFor(i + 1);
   $('.info').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: 'ease-out' });
 }
 
@@ -447,6 +545,7 @@ function tick() {
   }
   anim += dt;
   dust.rotation.y = t * 0.02; dust.position.y = Math.sin(t * 0.2) * 0.2;
+  for (let k = 0; k < signs.length; k++) { const sw = signs[k].userData.swing; if (sw) sw.rotation.z = Math.sin(t * 1.4 + k) * 0.05; }   // el cartelito se hamaca apenas
   if (SLOW) { const s0 = performance.now(); while (performance.now() - s0 < SLOW); }
   renderer.render(scene, camera);
   if (wasActive) adapt(rawDt);       // solo se mide con frames seguidos (no justo después de una pausa)
